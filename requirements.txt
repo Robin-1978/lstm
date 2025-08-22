@@ -1,0 +1,21 @@
+# Core ML and Data Processing
+numpy>=1.21.0
+pandas>=1.3.0
+scikit-learn>=1.0.0
+
+# Deep Learning
+torch>=1.9.0
+torchvision>=0.10.0
+
+# Data Collection
+requests>=2.25.0
+beautifulsoup4>=4.9.0
+
+# Visualization and Analysis
+matplotlib>=3.3.0
+
+# Database
+sqlite3
+
+# Additional utilities
+tqdm>=4.60.0
