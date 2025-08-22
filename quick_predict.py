@@ -47,6 +47,14 @@ def quick_predict():
                 print(f"\n🎲 福彩3D预测:")
                 print(f"   号码: {fc3d['fc3d_prediction']}")
                 print(f"   置信度: {fc3d['confidence_pcts']}")
+                if 'top_alternatives' in fc3d:
+                    ta = fc3d['top_alternatives']
+                    def fmt_top3(items):
+                        return ', '.join([f"{int(k)}({v*100:.1f}%)" for k,v in items])
+                    print("   Top3 备选:")
+                    for label, key in [("百位", 'hundreds'), ("十位", 'tens'), ("个位", 'units')]:
+                        if key in ta and ta[key]:
+                            print(f"     {label}: {fmt_top3(ta[key])}")
                 print(f"   平均置信度: {fc3d['avg_confidence']*100:.1f}%")
                 print(f"   数据截止: {fc3d['last_draw_date']}")
             
@@ -56,6 +64,10 @@ def quick_predict():
                 print(f"\n🔵 双色球蓝球预测:")
                 print(f"   号码: {ssq['prediction']:02d}")
                 print(f"   置信度: {ssq['confidence_pct']}")
+                if 'top_3_predictions' in ssq:
+                    print("   Top3 备选:")
+                    for i, (num, prob) in enumerate(ssq['top_3_predictions']):
+                        print(f"     {i+1}. {int(num):02d} ({prob*100:.1f}%)")
                 print(f"   数据截止: {ssq['last_draw_date']}")
             
             print(f"\n💡 说明:")

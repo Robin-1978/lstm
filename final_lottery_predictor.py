@@ -100,6 +100,9 @@ class FinalLotteryPredictor:
             'fc3d_units': 1.5,
             'ssq_blue': 0.737
         }
+        # 马尔可夫先验窗口（SSQ推理阶段）：仅使用最近W_T期构造转移矩阵，贴近短期转移
+        # 如需调整，可在实例化后修改 predictor.ssq_markov_window
+        self.ssq_markov_window = 80
         
         self.models = {}
         self.temp_scalers = {}
@@ -751,6 +754,19 @@ class FinalLotteryPredictor:
         row_sums = counts.sum(axis=1, keepdims=True)
         return (counts / row_sums).astype(np.float64)
 
+    def _build_markov_transition_window(self, series: np.ndarray, start_index: int, end_index: int, num_classes: int) -> np.ndarray:
+        """基于指定窗口 [start_index, end_index) 的一阶转移矩阵（Laplace平滑）"""
+        start_index = max(1, min(start_index, len(series) - 1))
+        end_index = max(start_index + 1, min(end_index, len(series)))
+        counts = np.ones((num_classes, num_classes), dtype=np.float64)
+        for t in range(start_index, end_index):
+            a = int(series[t-1])
+            b = int(series[t])
+            if 0 <= a < num_classes and 0 <= b < num_classes:
+                counts[a, b] += 1.0
+        row_sums = counts.sum(axis=1, keepdims=True)
+        return (counts / row_sums).astype(np.float64)
+
     def _apply_markov_prior_inference(self, series: np.ndarray, probs: torch.Tensor, model: nn.Module, temp_scaler: nn.Module,
                                       gamma: float | None = None,
                                       candidate_gammas: tuple = (0.0, 0.1, 0.2, 0.3),
@@ -763,7 +779,11 @@ class FinalLotteryPredictor:
             gamma = self._auto_select_markov_gamma(series, model, temp_scaler, calib_window, candidate_gammas)
         if gamma <= 0:
             return probs
-        T = self._build_markov_transition(series)
+        # 使用最近W_T期构造转移矩阵（默认80），更贴近短期转移
+        num_classes = probs.shape[1]
+        wt = getattr(self, 'ssq_markov_window', 80)
+        start_index = max(1, len(series) - wt)
+        T = self._build_markov_transition_window(series, start_index=start_index, end_index=len(series), num_classes=num_classes)
         mrow = T[prev]
         base = probs.detach().float().cpu().numpy()[0]
         newp = base * (mrow ** gamma)
