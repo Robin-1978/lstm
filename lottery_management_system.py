@@ -237,7 +237,7 @@ class LotteryManagementSystem:
         
         try:
             result = subprocess.run([sys.executable, 'quick_predict.py'], 
-                                  capture_output=True, text=True, timeout=30)
+                                  capture_output=True, text=True, timeout=300)
             
             if result.returncode == 0:
                 print(result.stdout)

@@ -15,24 +15,16 @@ def quick_predict():
     print("🎯 彩票预测系统 - 快速预测")
     print("=" * 50)
     
-    # 检查模型文件是否存在
+    # 优先加载现有权重并直接推理；只有在所有权重均缺失时才提示完整训练
     model_files = [
         'model/final_fc3d_hundreds_lstm.pth',
         'model/final_fc3d_tens_lstm.pth', 
         'model/final_fc3d_units_lstm.pth',
         'model/final_ssq_blue_lstm.pth'
     ]
+    has_any_weight = any(os.path.exists(f) for f in model_files)
     
-    missing_models = [f for f in model_files if not os.path.exists(f)]
-    
-    if missing_models:
-        print("❌ 缺少训练好的模型文件:")
-        for f in missing_models:
-            print(f"   - {f}")
-        print("\n请先运行: python final_lottery_predictor.py")
-        return
-    
-    # 检查最新预测结果
+    # 若已有预测结果文件，直接展示
     if os.path.exists('final_predictions.json'):
         try:
             with open('final_predictions.json', 'r') as f:
@@ -81,26 +73,24 @@ def quick_predict():
             print("请运行: python final_lottery_predictor.py")
     else:
         print("📄 未找到预测结果文件")
-        print("正在运行完整预测...")
-        
-        # 运行完整预测
-        try:
-            import subprocess
-            result = subprocess.run([sys.executable, 'final_lottery_predictor.py'], 
-                                  capture_output=True, text=True, timeout=300)
-            
-            if result.returncode == 0:
-                print("✅ 预测完成！")
-                # 递归调用显示结果
+        if has_any_weight:
+            # 直接加载权重并推理，快速生成结果文件
+            try:
+                from final_lottery_predictor import FinalLotteryPredictor
+                predictor = FinalLotteryPredictor(seq_length=7)
+                predictor.load_models_from_weights()
+                # 若部分权重缺失，尽可能输出已加载模型的预测
+                results = predictor.generate_predictions_report()
+                with open('final_predictions.json', 'w') as f:
+                    json.dump(results, f, indent=2, ensure_ascii=False)
+                print("✅ 已基于现有权重生成最新预测！")
                 quick_predict()
-            else:
-                print(f"❌ 预测失败: {result.stderr}")
-                
-        except subprocess.TimeoutExpired:
-            print("❌ 预测超时，请手动运行: python final_lottery_predictor.py")
-        except Exception as e:
-            print(f"❌ 运行预测失败: {e}")
-            print("请手动运行: python final_lottery_predictor.py")
+            except Exception as e:
+                print(f"❌ 加载权重推理失败: {e}")
+                print("请手动运行: python final_lottery_predictor.py 进行完整训练")
+        else:
+            print("❌ 未检测到任何模型权重。为避免长时间阻塞，快速预测不自动触发训练。")
+            print("请先运行: python final_lottery_predictor.py 完整训练后再试。")
 
 if __name__ == "__main__":
     quick_predict()
