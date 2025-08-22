@@ -113,6 +113,79 @@ class FinalLotteryPredictor:
         
         os.makedirs('model', exist_ok=True)
     
+    def load_models_from_weights(self):
+        """从已保存的权重加载模型，并设置温度缩放器用于推理。
+        - FC3D: input_size=1，温度使用固定配置
+        - SSQ: 依据当前数据特征维度构建模型，并在最近窗口做一次温度校准（约束T>=1）
+        """
+        # 加载 FC3D 三位
+        fc3d_names = ['fc3d_hundreds', 'fc3d_tens', 'fc3d_units']
+        for name in fc3d_names:
+            weights_path = f"model/final_{name}_lstm.pth"
+            if os.path.exists(weights_path):
+                cfg = self.model_configs[name]
+                model = SinglePositionLSTM(
+                    num_classes=10,
+                    hidden_size=cfg['hidden_size'],
+                    num_layers=cfg['num_layers'],
+                    dropout=cfg['dropout'],
+                    input_size=1,
+                ).to(self.device)
+                try:
+                    state = torch.load(weights_path, map_location=self.device)
+                    model.load_state_dict(state)
+                    model.eval()
+                    self.models[name] = model
+                    # 固定温度
+                    temp = TemperatureScaling().to(self.device)
+                    with torch.no_grad():
+                        temp.temperature.data = torch.tensor([self.temperature_configs[name]], device=self.device)
+                    self.temp_scalers[name] = temp
+                    print(f"   ✅ 加载模型权重: {weights_path}")
+                except Exception as e:
+                    print(f"   ⚠️ 加载 {weights_path} 失败: {e}")
+
+        # 加载 SSQ 蓝球（增强特征维度）
+        ssq_name = 'ssq_blue'
+        ssq_weights = f"model/final_{ssq_name}_lstm.pth"
+        if os.path.exists(ssq_weights):
+            cfg = self.model_configs[ssq_name]
+            ssq_data = self.load_ssq_data()
+            if ssq_data:
+                series = ssq_data['blue_ball']
+                feat_mat = self._build_ssq_features(series)
+                X, y = self._create_feature_sequences(feat_mat, series.astype(np.int64))
+                input_size = feat_mat.shape[1]
+                model = SinglePositionLSTM(
+                    num_classes=16,
+                    hidden_size=cfg['hidden_size'],
+                    num_layers=cfg['num_layers'],
+                    dropout=cfg['dropout'],
+                    input_size=input_size,
+                ).to(self.device)
+                try:
+                    state = torch.load(ssq_weights, map_location=self.device)
+                    model.load_state_dict(state)
+                    model.eval()
+                    self.models[ssq_name] = model
+                    # 温度缩放：使用最近窗口进行一次校准，并约束T>=1
+                    temp = TemperatureScaling().to(self.device)
+                    with torch.no_grad():
+                        if len(X) >= 400:
+                            cal_slice = slice(len(X) - 400, len(X) - 200)
+                        else:
+                            start = max(0, len(X)//2 - 100)
+                            cal_slice = slice(start, min(start + 200, len(X)))
+                        cal_logits = model(torch.FloatTensor(X[cal_slice]).to(self.device))
+                        cal_labels = torch.LongTensor(y[cal_slice]).to(self.device)
+                    temp.calibrate(cal_logits, cal_labels)
+                    with torch.no_grad():
+                        temp.temperature.data = torch.clamp(temp.temperature.data, min=1.0)
+                    self.temp_scalers[ssq_name] = temp
+                    print(f"   ✅ 加载模型权重: {ssq_weights}（含温度校准）")
+                except Exception as e:
+                    print(f"   ⚠️ 加载 {ssq_weights} 失败: {e}")
+
     def _build_ssq_features(self, series: np.ndarray) -> np.ndarray:
         """构建SSQ蓝球增强特征矩阵（独立实现，已移除外部analysis依赖）"""
         import pandas as pd
